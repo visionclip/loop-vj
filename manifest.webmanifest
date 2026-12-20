@@ -1,0 +1,10 @@
+{
+  "name": "Loop VJ",
+  "short_name": "Loop VJ",
+  "description": "Loop image slideshows and multiple videos side by side, at any size.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#08090b",
+  "theme_color": "#08090b",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

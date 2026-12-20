@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loop VJ</title>
+<meta name="claude:search" content="Loop VJ is a media loop player styled like a video mixer. Add folders of images to run looping slideshows with adjustable speed, and place several looping videos on a dark stage at any size and position. Panels are numbered channels with tally-red marks; the interface switches between English and Japanese. Similar to a photo frame, digital signage player, multi-video wall or VJ loop deck.">
+<meta name="description" content="Loop VJ: loop image slideshows and multiple videos side by side, at any size. Runs in the browser. Your media never leaves your device.">
+<meta name="theme-color" content="#08090b">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* Design: a video mixer's program monitor. One warm-black stage with broadcast safe-area guides; every panel is a numbered channel.
+   The single bold element is tally red (the "on air" lamp): it marks the selected channel and nothing else. Type: Syncopate for the mark, DM Mono for all controls. */
+@font-face{font-family:"Syncopate";font-weight:700;font-display:swap;src:url(fonts/syncopate-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"DM Mono";font-weight:400;font-display:swap;src:url(fonts/dm-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"DM Mono";font-weight:500;font-display:swap;src:url(fonts/dm-mono-latin-500-normal.woff2) format("woff2")}
+:root{
+  color-scheme:dark;
+  --stage:#08090b; --chrome:#101114; --raise:#1a1c20; --line:#2a2d33;
+  --ink:#ece9e2; --mute:#7f828a; --tally:#ff4127;
+  --mono:"DM Mono","SF Mono",ui-monospace,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",monospace;
+  --mark:"Syncopate","Avenir Next","Hiragino Sans",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--stage);color:var(--ink);font:400 12px/1.5 var(--mono);letter-spacing:.02em;display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
+button,.btn{background:transparent;border:1px solid var(--line);border-radius:2px;padding:5px 11px;cursor:pointer;white-space:nowrap;text-transform:uppercase;transition:border-color .12s,background .12s,color .12s}
+button:hover,.btn:hover{border-color:var(--ink)}
+button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible{outline:1px solid var(--tally);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--stage)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 16px;background:var(--chrome);border-bottom:1px solid var(--line)}
+#mark{display:flex;align-items:center;gap:9px;margin:0 14px 0 0;font:700 13px/1 var(--mark);letter-spacing:.14em}
+#mark i{width:9px;height:9px;border-radius:50%;background:var(--tally);animation:tally 2.4s ease-in-out infinite}
+#mark b{font-weight:700;color:var(--mute)}
+@keyframes tally{50%{opacity:.35}}
+#top .primary{background:var(--ink);border-color:var(--ink);color:var(--stage);font-weight:500}
+#top .primary:hover{background:#fff;border-color:#fff}
+#top .sp{flex:1}
+#top kbd{font:inherit;color:var(--mute);margin-left:7px}
+#top .primary kbd{color:inherit;opacity:.55}
+#langBtn{min-width:44px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+body.quiet #top{display:none}
+</style>
+<header id="top">
+  <h1 id="mark"><i></i>LOOP<b>VJ</b></h1>
+  <button id="grantBtn" class="primary" type="button" hidden data-t="reconnect"></button>
+  <button id="addDirBtn" class="primary" type="button" data-t="addFolder"></button>
+  <input class="vh" type="file" id="pickDir" webkitdirectory multiple tabindex="-1" aria-hidden="true">
+  <label class="btn" for="pickFiles" data-t="addFiles"></label>
+  <input class="vh" type="file" id="pickFiles" multiple accept="image/*,video/*,.mkv,.mov,.m4v">
+  <button id="libBtn" type="button" aria-pressed="false"><span data-t="library"></span> <span id="libCount">0</span></button>
+  <span class="sp"></span>
+  <button id="tileBtn" type="button" data-t="tile"></button>
+  <button id="quietBtn" type="button"><span data-t="hide"></span><kbd>H</kbd></button>
+  <button id="fsBtn" type="button"><span data-t="full"></span><kbd>F</kbd></button>
+  <button id="langBtn" type="button" data-tt="langTitle"></button>
+</header>
+
+<style>
+#main{flex:1;min-height:0;display:flex;position:relative}
+#stage{flex:1;min-width:0;position:relative;overflow:hidden;background:
+  linear-gradient(var(--line),var(--line)) center/1px 22px no-repeat,
+  linear-gradient(var(--line),var(--line)) center/22px 1px no-repeat,var(--stage)}
+#stage::before,#stage::after{content:"";position:absolute;pointer-events:none;border:1px solid rgba(236,233,226,.07)}
+#stage::before{inset:5%}                       /* action safe */
+#stage::after{inset:10%;border-style:dashed}   /* title safe */
+#stage.over{box-shadow:inset 0 0 0 2px var(--tally)}
+body.quiet #stage{background:#000}
+body.quiet #stage::before,body.quiet #stage::after{display:none}
+#hint{position:absolute;left:16px;bottom:12px;right:16px;color:var(--mute);font-size:11px;pointer-events:none;margin:0;max-width:150ch}
+body.quiet #hint{display:none}
+body.quiet.idle{cursor:none}
+
+.panel{position:absolute;background:#000;outline:1px solid var(--line);overflow:hidden;touch-action:none;cursor:grab;animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:scale(.985)}}
+.panel:active{cursor:grabbing}
+.panel.sel::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:4;background:
+  linear-gradient(var(--tally),var(--tally)) left top/16px 2px no-repeat,linear-gradient(var(--tally),var(--tally)) left top/2px 16px no-repeat,
+  linear-gradient(var(--tally),var(--tally)) right top/16px 2px no-repeat,linear-gradient(var(--tally),var(--tally)) right top/2px 16px no-repeat,
+  linear-gradient(var(--tally),var(--tally)) left bottom/16px 2px no-repeat,linear-gradient(var(--tally),var(--tally)) left bottom/2px 16px no-repeat,
+  linear-gradient(var(--tally),var(--tally)) right bottom/16px 2px no-repeat,linear-gradient(var(--tally),var(--tally)) right bottom/2px 16px no-repeat}
+.panel img,.panel video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
+.panel.cover img,.panel.cover video{object-fit:cover}
+.panel img{opacity:0;transition:opacity var(--fade,.6s) ease}
+.panel img.on{opacity:1}
+.panel .name{position:absolute;left:8px;top:8px;max-width:calc(100% - 150px);display:flex;align-items:center;gap:8px;font-size:11px;z-index:2}
+.panel .name .ch{background:var(--ink);color:var(--stage);padding:1px 6px;font-weight:500;flex:none}
+.panel.sel .name .ch{background:var(--tally);color:#fff}
+.panel .name .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(8,9,11,.72);padding:1px 6px}
+.panel .x,.panel .back{position:absolute;top:8px;padding:1px 8px;background:rgba(8,9,11,.72);font-size:11px;z-index:3}
+.panel .x{right:8px}
+.panel .x:hover{border-color:var(--tally);color:var(--tally)}
+.panel .back{right:40px;background:var(--ink);border-color:var(--ink);color:var(--stage);display:none}
+.panel.maxed .back{display:block}
+body.idle .panel .back{visibility:hidden}
+.panel .bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:26px 30px 8px 8px;background:linear-gradient(transparent,rgba(8,9,11,.9) 50%);cursor:default;font-size:11px;z-index:2}
+.panel .bar button,.panel .bar select{padding:2px 8px;background:rgba(8,9,11,.6);border:1px solid var(--line);border-radius:2px;text-transform:uppercase}
+.panel .bar button:hover{border-color:var(--ink)}
+.panel .bar button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--stage)}
+.panel .bar label{color:var(--mute);text-transform:uppercase}
+.panel .bar input[type=number]{width:56px;padding:2px 4px;background:var(--stage);border:1px solid var(--line);border-radius:2px;font-variant-numeric:tabular-nums}
+.panel .bar input[type=range]{width:84px;accent-color:var(--ink)}
+.panel .bar .count{color:var(--mute);font-variant-numeric:tabular-nums;margin-left:auto}
+.panel .grip{position:absolute;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;z-index:5;background:
+  linear-gradient(135deg,transparent 0 55%,var(--ink) 55% 62%,transparent 62% 74%,var(--ink) 74% 81%,transparent 81%)}
+.panel .name,.panel .x,.panel .bar,.panel .grip{visibility:hidden}
+.panel:hover .name,.panel:hover .x,.panel:hover .bar,.panel:hover .grip,
+.panel:focus-within .name,.panel:focus-within .x,.panel:focus-within .bar,.panel:focus-within .grip{visibility:visible}
+.panel.broken .bar{display:none}
+body.quiet .panel{outline-color:transparent}
+body.quiet .panel.sel::after{display:none}
+body.quiet .panel .name,body.quiet .panel .x,body.quiet .panel .bar,body.quiet .panel .grip{visibility:hidden!important}
+.panel .err{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--mute);background:#000;cursor:default;overflow:auto}
+</style>
+<div id="main">
+  <div id="stage" aria-label="Stage"></div>
+  <p id="hint" data-t="hint"></p>
+
+<style>
+#lib{width:280px;background:var(--chrome);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:auto}
+body.quiet #lib{display:none}
+#lib h2{font:500 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;margin:0;padding:12px;color:var(--mute);border-bottom:1px solid var(--line);border-top:1px solid var(--line)}
+#lib h2:first-child{border-top:0}
+#lib ul{list-style:none;margin:0;padding:6px;display:flex;flex-direction:column;gap:4px}
+#libList button{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;text-transform:none}
+#lib p{padding:10px 12px;color:var(--mute);margin:0;font-size:11px}
+#regList li{display:flex;gap:4px;align-items:center}
+#regList .fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px}
+#regList button{padding:2px 7px;font-size:11px}
+</style>
+  <aside id="lib" hidden aria-label="Library">
+    <h2 data-t="foldersHead"></h2>
+    <p id="regEmpty" data-t="foldersEmpty"></p>
+    <ul id="regList"></ul>
+    <h2 data-t="videosHead"></h2>
+    <p id="libEmpty" data-t="videosEmpty"></p>
+    <ul id="libList"></ul>
+  </aside>
+</div>
+
+<style>
+#showBtn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99998;display:none;background:var(--ink);border-color:var(--ink);color:var(--stage);font-weight:500;box-shadow:0 2px 16px rgba(0,0,0,.7)}
+body.quiet #showBtn{display:block}
+body.quiet.idle #showBtn{display:none}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(600px,calc(100% - 32px));background:var(--raise);border:1px solid var(--line);border-left:2px solid var(--tally);padding:8px 14px;z-index:99999}
+</style>
+<button id="showBtn" type="button" data-t="show"></button>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+/* ---------- Text (English / 日本語) ---------- */
+const TEXT = {
+  en: {
+    addFolder: "Add folder", addFiles: "Add files", reconnect: "Reconnect folders", library: "Library",
+    tile: "Tile", hide: "Hide UI", full: "Fullscreen", show: "Show controls", langTitle: "日本語に切り替える",
+    hint: "Drop folders or files anywhere. Drag a channel to move it, pull its corner to resize (hold Shift to keep the shape), double-click to fill the stage.",
+    hintKeep: "Folders you add are remembered and reopened next time; new photos appear within a minute. Drag a channel to move it, pull its corner to resize, double-click to fill the stage.",
+    foldersHead: "Folders", foldersEmpty: "No folders yet. Add one and it reopens automatically next time.",
+    foldersEmptyTemp: "This browser can't remember folders. Open Loop VJ in Chrome or Edge to have them reopen automatically.",
+    videosHead: "Videos — click to place", videosEmpty: "No videos yet.",
+    close: "Close this channel", restore: "Restore", restoreTitle: "Leave full view and return to the previous layout (Esc)",
+    resize: "Resize (hold Shift to keep the shape)", fill: "Fill", fillTitle: "Fill the frame and crop the edges",
+    prev: "Prev", next: "Next", pause: "Pause", play: "Play", every: "Every", sec: "sec", shuffle: "Shuffle",
+    secLabel: "Seconds per image", sound: "Sound", volume: "Volume", speed: "Speed", rate: "Playback speed",
+    loading: "Loading…", images: "Images", removeFrame: "Remove this channel", showSlides: "Show", unregister: "Remove",
+    showSlidesTitle: "Put this folder's slideshow back on the stage", unregisterTitle: "Stop remembering this folder (your files are not touched)",
+    sample: "Sample", sampleNote: "Add a folder to replace this sample",
+    errImages: "These images can't be displayed. Trying again in a minute.",
+    errVideo: "This video format can't be played here. MP4 (H.264) and WebM work.",
+    errVideoLoad: "This video couldn't be loaded.",
+    tHeicOnly: "HEIC images can't be displayed here. Export them as JPEG first.", tNothing: "No images or videos found.",
+    tManyVideos: "{0} videos found. The first 4 are on stage; place the rest from the Library.",
+    tHeic: "{0} HEIC images were skipped (not supported)", tOther: "{0} unsupported files were skipped",
+    tQuiet: "Controls hidden. Move the mouse and press “Show controls”, or press H or Esc.",
+    tNoFs: "Fullscreen isn't available here. Use the window's own fullscreen button.",
+    tTemp: "This browser can't remember folders, so this one is added for this session only. Chrome and Edge remember them.",
+    tDup: "That folder is already added.", tOpenFail: "Couldn't open the folder: {0}",
+    tEmptyFolder: "No images or videos in this folder yet. They'll appear automatically when added.",
+    tReconnect: "Press “Reconnect folders” to reopen the folders from last time.",
+  },
+  ja: {
+    addFolder: "フォルダを追加", addFiles: "ファイルを追加", reconnect: "フォルダを再接続", library: "ライブラリ",
+    tile: "整列", hide: "操作を隠す", full: "全画面", show: "操作を表示", langTitle: "Switch to English",
+    hint: "フォルダやファイルはここへドラッグしても追加できます。チャンネルはドラッグで移動、右下の角で大きさ変更（Shiftで縦横比を固定）、ダブルクリックで全面表示。",
+    hintKeep: "追加したフォルダは記憶され、次回も自動で開きます。写真が増えると1分以内に取り込みます。チャンネルはドラッグで移動、右下の角で大きさ変更、ダブルクリックで全面表示。",
+    foldersHead: "フォルダ", foldersEmpty: "まだありません。追加したフォルダは次回も自動で開きます。",
+    foldersEmptyTemp: "このブラウザはフォルダを記憶できません。ChromeかEdgeで開くと、次回も自動で開きます。",
+    videosHead: "動画（押すとステージに追加）", videosEmpty: "まだ動画がありません。",
+    close: "このチャンネルを閉じる", restore: "元の配置に戻す", restoreTitle: "全面表示をやめて、前の配置に戻す（Esc）",
+    resize: "大きさを変える（Shiftで縦横比を固定）", fill: "枠を埋める", fillTitle: "枠いっぱいに広げて端を切り落とす",
+    prev: "前へ", next: "次へ", pause: "停止", play: "再生", every: "切替", sec: "秒", shuffle: "シャッフル",
+    secLabel: "切替秒数", sound: "音を出す", volume: "音量", speed: "速度", rate: "再生速度",
+    loading: "読み込み中…", images: "画像", removeFrame: "この枠を消す", showSlides: "表示", unregister: "解除",
+    showSlidesTitle: "このフォルダのスライドショーをステージに戻す", unregisterTitle: "このフォルダの記憶をやめる（ファイルは消えません）",
+    sample: "見本", sampleNote: "フォルダを追加すると、この見本は消えます",
+    errImages: "画像を表示できませんでした。1分後にもう一度試します。",
+    errVideo: "この動画は再生できない形式です。MP4（H.264）かWebMなら再生できます。",
+    errVideoLoad: "この動画を読み込めませんでした。",
+    tHeicOnly: "HEIC形式の画像は表示できません。JPEGに書き出してから追加してください。", tNothing: "画像も動画も見つかりませんでした。",
+    tManyVideos: "動画は{0}本あります。最初の4本を並べました。残りはライブラリから追加できます。",
+    tHeic: "HEIC画像{0}件は表示できないため除外しました", tOther: "対応していない形式{0}件を除外しました",
+    tQuiet: "操作を隠しました。マウスを動かして「操作を表示」を押すか、HキーかEscキーで戻ります。",
+    tNoFs: "ここでは全画面にできません。ウインドウの全画面ボタンを使ってください。",
+    tTemp: "このブラウザはフォルダを記憶できないため、今回だけの追加になります。ChromeとEdgeは記憶できます。",
+    tDup: "そのフォルダは追加済みです。", tOpenFail: "フォルダを開けませんでした: {0}",
+    tEmptyFolder: "このフォルダにはまだ画像も動画もありません。追加されると自動で表示します。",
+    tReconnect: "「フォルダを再接続」を押すと、前回のフォルダを開きます。",
+  },
+};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+let lang = store.get("loopvj.lang") || ((navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en");
+const t = (key, ...a) => (TEXT[lang][key] || TEXT.en[key] || key).replace(/\{(\d)\}/g, (_, i) => a[i]);
+function applyLang() {
+  document.documentElement.lang = lang;
+  for (const n of document.querySelectorAll("[data-t]")) n.textContent = t(n.dataset.t);
+  for (const n of document.querySelectorAll("[data-tt]")) n.title = t(n.dataset.tt);
+  for (const n of document.querySelectorAll("[data-ta]")) n.setAttribute("aria-label", t(n.dataset.ta));
+  document.getElementById("langBtn").textContent = lang === "ja" ? "EN" : "日本語";
+}
+
+/* ---------- Basics ---------- */
+const IMG_EXT = new Set(["jpg","jpeg","png","gif","webp","avif","bmp","svg"]);
+const VID_EXT = new Set(["mp4","m4v","mov","webm","ogv","mkv"]);
+const SCENE_KEY = "loopvj.scene.v1";
+const $ = (id) => document.getElementById(id);
+const stage = $("stage");
+let zTop = 10, uid = 0, placed = 0;
+const panels = new Set();
+const library = [];            // video items {name, path, blob()}
+let sampleShow = null;
+let folders = [];              // remembered folders {id, name, handle, hidden, seen, sec, shuffle, cover, rect, panel}
+let pending = [];              // remembered folders waiting for permission
+let fsaBroken = !window.showDirectoryPicker;
+let scene = { folders: {}, videos: [] };
+try { scene = Object.assign(scene, JSON.parse(store.get(SCENE_KEY) || "{}")); } catch (e) {}
+
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  if (props) for (const k in props) {
+    if (k === "class") n.className = props[k];
+    else if (k === "text") n.textContent = props[k];
+    else if (k === "t") { n.dataset.t = props[k]; n.textContent = t(props[k]); }
+    else if (k === "tt") { n.dataset.tt = props[k]; n.title = t(props[k]); }
+    else if (k === "ta") { n.dataset.ta = props[k]; n.setAttribute("aria-label", t(props[k])); }
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), props[k]);
+    else n.setAttribute(k, props[k]);
+  }
+  for (const c of kids) n.append(c);
+  return n;
+}
+const setT = (n, key) => { n.dataset.t = key; n.textContent = t(key); };
+const ext = (name) => (name.split(".").pop() || "").toLowerCase();
+function kind(name, type) {
+  const e = ext(name);
+  if (IMG_EXT.has(e)) return "img";
+  if (VID_EXT.has(e)) return "vid";
+  if (e === "heic" || e === "heif") return "heic";
+  if (type && type.startsWith("image/")) return "img";
+  if (type && type.startsWith("video/")) return "vid";
+  return "";
+}
+const baseName = (p) => p.replace(/\/+$/, "").split("/").pop() || p;
+let toastTimer;
+function toast(msg, ms = 5500) {
+  const n = $("toast");
+  n.textContent = msg; n.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (n.hidden = true), ms);
+}
+const fileItem = (file, path) => ({ name: file.name, path, blob: async () => file });
+const fsItem = (f, e) => ({ name: baseName(e.rel), path: f.id + "/" + e.rel, rel: e.rel, folderId: f.id, fs: true, blob: () => e.h.getFile() });
+
+/* ---------- Remembering the layout (this browser only) ---------- */
+let saveTimer;
+function changed() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const out = { folders: {}, videos: [] };
+    for (const f of folders) {
+      const p = f.panel;
+      if (p) Object.assign(f, { sec: p.sec, shuffle: p.shuffle, cover: p.cover, rect: p.max || p.r });
+      out.folders[f.id] = { hidden: !!f.hidden, seen: !!f.seen, sec: f.sec, shuffle: !!f.shuffle, cover: !!f.cover, rect: f.rect };
+    }
+    for (const p of panels) if (p instanceof VideoPanel && p.item.fs)
+      out.videos.push({ folderId: p.item.folderId, rel: p.item.rel, rect: p.max || p.r, cover: p.cover, rate: p.v.playbackRate, muted: p.v.muted });
+    for (const f of pending) if (scene.folders[f.id]) out.folders[f.id] = scene.folders[f.id];
+    for (const f of [...pending, ...folders.filter((x) => !x.restored)])   // not reopened yet: keep what was saved
+      out.videos.push(...(scene.videos || []).filter((v) => v.folderId === f.id));
+    scene = out;
+    store.set(SCENE_KEY, JSON.stringify(out));
+  }, 500);
+}
+
+/* ---------- A channel: position and size are fractions of the stage ---------- */
+class Panel {
+  constructor(title, rect) {
+    this.id = ++uid;
+    this.r = { ...rect };
+    this.cover = false;
+    this.root = el("div", { class: "panel", tabindex: "0" });
+    this.nm = el("span", { class: "nm", text: title });
+    const name = el("div", { class: "name" }, el("span", { class: "ch", text: "CH " + String(this.id).padStart(2, "0") }), this.nm);
+    this.bar = el("div", { class: "bar" });
+    this.grip = el("div", { class: "grip", tt: "resize" });
+    const x = el("button", { class: "x", type: "button", tt: "close", ta: "close", text: "×", onclick: () => this.close(true) });
+    const back = el("button", { class: "back", type: "button", t: "restore", tt: "restoreTitle", onclick: () => { if (this.max) this.toggleMax(); } });
+    this.root.append(name, back, x, this.bar, this.grip);
+    this.apply(); this.front();
+    this.root.addEventListener("pointerdown", (e) => this.onDown(e));
+    this.root.addEventListener("dblclick", (e) => { if (!e.target.closest(".bar,.x,.grip,button")) this.toggleMax(); });
+    stage.append(this.root);
+    panels.add(this);
+  }
+  apply() {
+    const s = this.root.style, r = this.r;
+    s.left = r.x * 100 + "%"; s.top = r.y * 100 + "%";
+    s.width = r.w * 100 + "%"; s.height = r.h * 100 + "%";
+  }
+  front() {
+    this.root.style.zIndex = ++zTop;
+    for (const p of panels) p.root.classList.toggle("sel", p === this);
+    this.root.classList.add("sel");
+  }
+  onDown(e) {
+    if (e.button !== 0) return;
+    this.front();
+    const onGrip = e.target === this.grip;
+    if (!onGrip && e.target.closest(".bar,.x,button")) return;
+    e.preventDefault();
+    const sb = stage.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, r: { ...this.r } };
+    const ratio = (this.r.w * sb.width) / (this.r.h * sb.height);
+    this.root.setPointerCapture(e.pointerId);
+    let moved = false;
+    const move = (ev) => {
+      if (!moved) {                       // a click or double-click must not cancel full view
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+        moved = true; this.max = null; this.userSized = true; this.syncMax();
+      }
+      const dx = (ev.clientX - start.x) / sb.width, dy = (ev.clientY - start.y) / sb.height;
+      if (onGrip) {
+        let w = Math.max(0.06, start.r.w + dx), h = Math.max(0.06, start.r.h + dy);
+        if (ev.shiftKey) h = (w * sb.width) / ratio / sb.height;
+        this.r.w = w; this.r.h = h;
+      } else {
+        this.r.x = Math.min(0.97, Math.max(0.03 - this.r.w, start.r.x + dx));
+        this.r.y = Math.min(0.95, Math.max(0, start.r.y + dy));
+      }
+      this.apply();
+    };
+    const up = () => {
+      this.root.removeEventListener("pointermove", move);
+      this.root.removeEventListener("pointerup", up);
+      this.root.removeEventListener("pointercancel", up);
+      if (moved) changed();
+    };
+    this.root.addEventListener("pointermove", move);
+    this.root.addEventListener("pointerup", up);
+    this.root.addEventListener("pointercancel", up);
+  }
+  toggleMax() {
+    if (this.max) { this.r = this.max; this.max = null; }
+    else { this.max = { ...this.r }; this.r = { x: 0, y: 0, w: 1, h: 1 }; this.front(); }
+    this.apply(); this.syncMax();
+  }
+  syncMax() { this.root.classList.toggle("maxed", !!this.max); }
+  setCover(on) {
+    this.cover = !!on;
+    this.root.classList.toggle("cover", this.cover);
+    if (this.fitBtn) this.fitBtn.setAttribute("aria-pressed", this.cover);
+  }
+  fitButton() {
+    this.fitBtn = el("button", { type: "button", "aria-pressed": "false", t: "fill", tt: "fillTitle" });
+    this.fitBtn.addEventListener("click", () => { this.setCover(!this.cover); changed(); });
+    return this.fitBtn;
+  }
+  close(byUser) {
+    this.dispose(byUser);
+    this.root.remove();
+    panels.delete(this);
+    changed();
+  }
+  dispose() {}
+  refresh() {}
+}
+
+function nextRect(w, aspect) {
+  const sb = stage.getBoundingClientRect();
+  const h = Math.min(0.9, (w * sb.width) / aspect / (sb.height || 1));
+  const k = placed++ % 8;
+  return { x: 0.05 + k * 0.035, y: 0.06 + k * 0.045, w, h };
+}
+
+/* ---------- Image slideshow ---------- */
+class Slideshow extends Panel {
+  constructor(title, items, opts = {}) {
+    super(title, opts.rect || nextRect(0.5, 3 / 2));
+    this.title = title; this.titleKey = opts.titleKey || "";
+    this.items = items; this.order = items.map((_, i) => i);
+    this.idx = 0; this.sec = 5; this.playing = true; this.shuffle = false;
+    this.top = 0; this.urls = [null, null]; this.fail = 0; this.token = 0;
+    this.layers = [el("img", { alt: "" }), el("img", { alt: "" })];
+    this.root.prepend(...this.layers);
+
+    const id = "ss" + this.id;
+    this.playBtn = el("button", { type: "button", t: "pause", onclick: () => this.setPlaying(!this.playing) });
+    this.num = el("input", { type: "number", id: id + "sec", min: "0.3", max: "3600", step: "0.5", value: "5", ta: "secLabel" });
+    this.range = el("input", { type: "range", id: id + "rng", min: "0.5", max: "30", step: "0.5", value: "5", ta: "secLabel" });
+    this.num.addEventListener("change", () => { this.setSec(this.num.value); changed(); });
+    this.range.addEventListener("input", () => { this.setSec(this.range.value); changed(); });
+    this.shBtn = el("button", { type: "button", "aria-pressed": "false", t: "shuffle" });
+    this.shBtn.addEventListener("click", () => { this.setShuffle(!this.shuffle); changed(); });
+    this.count = el("span", { class: "count" });
+    this.bar.append(
+      el("button", { type: "button", t: "prev", onclick: () => this.show(this.idx - 1) }),
+      this.playBtn,
+      el("button", { type: "button", t: "next", onclick: () => this.show(this.idx + 1) }),
+      el("label", { for: id + "sec", t: "every" }), this.num, el("span", { t: "sec" }), this.range,
+      this.shBtn, this.fitButton(), this.count
+    );
+    if (opts.sec) this.setSec(opts.sec);
+    if (opts.cover) this.setCover(true);
+    if (opts.shuffle) this.setShuffle(true);
+    this.show(0);
+  }
+  setSec(v) {
+    v = Number(v); if (!(v >= 0.3)) { this.num.value = this.sec; return; }
+    this.sec = Math.min(3600, v);
+    this.num.value = this.sec; this.range.value = Math.min(30, this.sec);
+    this.root.style.setProperty("--fade", Math.min(0.8, this.sec * 0.4) + "s");
+    this.schedule();
+  }
+  reorder(keepPath) {
+    this.order = this.items.map((_, i) => i);
+    if (this.shuffle) for (let i = this.order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1)); [this.order[i], this.order[j]] = [this.order[j], this.order[i]];
+    }
+    const at = this.order.findIndex((i) => this.items[i].path === keepPath);
+    this.idx = at >= 0 ? at : Math.min(this.idx, Math.max(0, this.items.length - 1));
+  }
+  current() { return this.items[this.order[this.idx]]; }
+  setShuffle(on) {
+    this.shuffle = !!on; this.shBtn.setAttribute("aria-pressed", this.shuffle);
+    const cur = this.current(); this.reorder(cur && cur.path);
+  }
+  addItems(items) {
+    const cur = this.current();
+    this.items.push(...items); this.reorder(cur && cur.path);
+    this.refresh(); this.schedule();
+  }
+  sync(items) {                     // a remembered folder was rescanned
+    const cur = this.current(), had = this.items.length;
+    this.items = items; this.reorder(cur && cur.path);
+    this.refresh();
+    if (!had && items.length) this.show(0); else this.schedule();
+  }
+  setPlaying(on) {
+    this.playing = on; setT(this.playBtn, on ? "pause" : "play");
+    this.schedule();
+  }
+  refresh() {
+    const n = this.items.length, it = this.current();
+    this.count.textContent = String(n ? this.idx + 1 : 0).padStart(String(n).length, "0") + " / " + n;
+    this.nm.textContent = (this.titleKey ? t(this.titleKey) : this.title) + (it ? "  ·  " + it.name : "");
+    if (this.errEl) this.errEl.textContent = t("errImages");
+  }
+  schedule() {
+    clearTimeout(this.timer);
+    if (this.playing && this.items.length > 1 && !this.dead)
+      this.timer = setTimeout(() => this.show(this.idx + 1), this.sec * 1000);
+  }
+  failed() {
+    const n = this.items.length;
+    if (++this.fail < n) return this.show(this.idx + 1);
+    this.fail = 0;
+    if (!this.errEl) this.root.append((this.errEl = el("div", { class: "err", text: t("errImages") })));
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.show(this.idx), 60000);
+  }
+  async show(i) {
+    const n = this.items.length; if (!n || this.dead) return;
+    clearTimeout(this.timer);
+    this.idx = ((i % n) + n) % n;
+    const token = ++this.token;
+    let url;
+    try {
+      const blob = await this.current().blob();
+      if (token !== this.token || this.dead) return;
+      url = URL.createObjectURL(blob);
+    } catch (e) {
+      if (token === this.token && !this.dead) this.failed();
+      return;
+    }
+    const next = this.top ^ 1, img = this.layers[next];
+    img.onload = () => {
+      if (token !== this.token || this.dead) { URL.revokeObjectURL(url); return; }
+      this.fail = 0;
+      if (this.errEl) { this.errEl.remove(); this.errEl = null; }
+      this.layers[this.top].classList.remove("on");
+      img.classList.add("on");
+      const old = this.urls[next];
+      this.urls[next] = url; this.top = next;
+      if (old) URL.revokeObjectURL(old);
+      this.refresh(); this.schedule();
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (token === this.token && !this.dead) this.failed();
+    };
+    img.src = url;
+  }
+  dispose(byUser) {
+    this.dead = true; clearTimeout(this.timer);
+    for (const u of this.urls) if (u) URL.revokeObjectURL(u);
+    if (sampleShow === this) sampleShow = null;
+    if (this.folder) {
+      Object.assign(this.folder, { sec: this.sec, shuffle: this.shuffle, cover: this.cover, rect: this.max || this.r });
+      this.folder.panel = null;
+      if (byUser) { this.folder.hidden = true; renderFolders(); }
+    }
+  }
+}
+
+/* ---------- Video (always looping) ---------- */
+class VideoPanel extends Panel {
+  constructor(item, opts = {}) {
+    super(item.name, opts.rect || nextRect(0.34, 16 / 9));
+    this.item = item;
+    this.userSized = !!opts.rect;
+    const v = (this.v = el("video", { playsinline: "" }));
+    v.loop = true; v.muted = opts.muted !== false; v.autoplay = true;
+    this.root.prepend(v);
+    const fail = (key) => {
+      if (this.dead) return;
+      this.root.classList.add("broken");
+      this.root.append(el("div", { class: "err" }, el("span", { t: key }),
+        el("button", { type: "button", t: "removeFrame", onclick: () => this.close(true) })));
+    };
+    const wait = el("div", { class: "err", t: "loading" });
+    this.root.append(wait);
+    v.addEventListener("loadedmetadata", () => {
+      wait.remove();
+      if (!v.videoWidth || this.max || this.userSized) return;
+      const sb = stage.getBoundingClientRect();
+      this.r.h = Math.min(0.95, (this.r.w * sb.width) / (v.videoWidth / v.videoHeight) / sb.height);
+      this.apply();
+    });
+    v.addEventListener("error", () => { wait.remove(); fail("errVideo"); });
+    const id = "v" + this.id;
+    const play = el("button", { type: "button", t: "pause" });
+    play.addEventListener("click", () => { if (v.paused) v.play().catch(() => {}); else v.pause(); });
+    v.addEventListener("play", () => setT(play, "pause"));
+    v.addEventListener("pause", () => setT(play, "play"));
+    const mute = el("button", { type: "button", "aria-pressed": String(!v.muted), t: "sound" });
+    const vol = el("input", { type: "range", id: id + "vol", min: "0", max: "1", step: "0.05", value: "1", ta: "volume" });
+    mute.addEventListener("click", () => { v.muted = !v.muted; mute.setAttribute("aria-pressed", !v.muted); changed(); });
+    vol.addEventListener("input", () => (v.volume = Number(vol.value)));
+    const rate = el("select", { id: id + "rate", ta: "rate" });
+    const want = opts.rate || 1;
+    for (const x of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4]) {
+      const o = el("option", { value: x, text: "×" + x }); if (x === want) o.selected = true; rate.append(o);
+    }
+    rate.addEventListener("change", () => { v.playbackRate = Number(rate.value); changed(); });
+    this.bar.append(play, mute, vol, el("label", { for: id + "rate", t: "speed" }), rate, this.fitButton());
+    if (opts.cover) this.setCover(true);
+    item.blob().then((blob) => {
+      if (this.dead) return;
+      this.url = URL.createObjectURL(blob);
+      v.src = this.url; v.defaultPlaybackRate = want; v.playbackRate = want;
+      v.play().catch(() => {});
+    }, () => { wait.remove(); fail("errVideoLoad"); });
+  }
+  dispose() {
+    this.dead = true;
+    this.v.pause(); this.v.removeAttribute("src"); this.v.load();
+    if (this.url) URL.revokeObjectURL(this.url);
+  }
+}
+
+/* ---------- Adding files for this session (file picker, drag and drop) ---------- */
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+function intake(list, targetPanel) {           // list: [{file, path}]
+  const imgs = [], vids = []; let heic = 0, other = 0;
+  list.sort((a, b) => natural.compare(a.path, b.path));
+  for (const it of list) {
+    if (it.file.name.startsWith(".")) continue;
+    const k = kind(it.file.name, it.file.type);
+    if (k === "img") imgs.push(it); else if (k === "vid") vids.push(it);
+    else if (k === "heic") heic++; else other++;
+  }
+  if (!imgs.length && !vids.length) { toast(t(heic ? "tHeicOnly" : "tNothing")); return; }
+  if (sampleShow) sampleShow.close();
+  if (imgs.length) {
+    const items = imgs.map((i) => fileItem(i.file, i.path));
+    if (targetPanel instanceof Slideshow && !targetPanel.folder) targetPanel.addItems(items);
+    else if (imgs[0].path.includes("/")) new Slideshow(imgs[0].path.split("/")[0], items);
+    else new Slideshow("", items, { titleKey: "images" });
+  }
+  if (vids.length) placeVideos(vids.map((v) => fileItem(v.file, v.path)));
+  const notes = [];
+  if (heic) notes.push(t("tHeic", heic));
+  if (other) notes.push(t("tOther", other));
+  if (notes.length && vids.length <= 4) toast(notes.join(" · "));
+}
+function placeVideos(items) {
+  for (const it of items) addToLibrary(it);
+  for (const it of items.slice(0, 4)) new VideoPanel(it);
+  if (items.length > 4) { setLib(true); toast(t("tManyVideos", items.length), 8000); }
+}
+function addToLibrary(item) {
+  if (item.fs && library.some((x) => x.fs && x.path === item.path)) return;
+  library.push(item);
+  renderLibrary();
+}
+function renderLibrary() {
+  $("libCount").textContent = library.length;
+  $("libEmpty").hidden = library.length > 0;
+  $("libList").replaceChildren(...library.map((item) =>
+    el("li", null, el("button", { type: "button", title: item.rel || item.path, text: item.name, onclick: () => { new VideoPanel(item); changed(); } }))));
+}
+function setLib(open) {
+  $("lib").hidden = !open;
+  $("libBtn").setAttribute("aria-pressed", open);
+}
+
+for (const id of ["pickDir", "pickFiles"]) {
+  $(id).addEventListener("change", (e) => {
+    const list = [...e.target.files].map((f) => ({ file: f, path: f.webkitRelativePath || f.name }));
+    e.target.value = "";
+    if (list.length) intake(list);
+  });
+}
+function readEntry(entry, out) {
+  return new Promise((done) => {
+    if (entry.isFile) {
+      entry.file((f) => { out.push({ file: f, path: entry.fullPath.replace(/^\//, "") }); done(); }, () => done());
+    } else if (entry.isDirectory) {
+      const rd = entry.createReader(), all = [];
+      const more = () => rd.readEntries((batch) => {
+        if (!batch.length) Promise.all(all.map((x) => readEntry(x, out))).then(done);
+        else { all.push(...batch); more(); }
+      }, () => done());
+      more();
+    } else done();
+  });
+}
+addEventListener("dragover", (e) => { e.preventDefault(); stage.classList.add("over"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) stage.classList.remove("over"); });
+addEventListener("drop", async (e) => {
+  e.preventDefault(); stage.classList.remove("over");
+  const dt = e.dataTransfer; if (!dt) return;
+  const hit = e.target.closest && e.target.closest(".panel");
+  const target = hit && [...panels].find((p) => p.root === hit);
+  const entries = [...(dt.items || [])].map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
+  const out = [];
+  if (entries.length) await Promise.all(entries.map((x) => readEntry(x, out)));
+  else for (const f of dt.files) out.push({ file: f, path: f.name });
+  if (out.length) intake(out, target);
+});
+
+/* ---------- Remembered folders (browsers with the File System Access API: Chrome, Edge) ----------
+   The folder handle is kept in this browser's IndexedDB. Nothing is uploaded anywhere. */
+const idb = {
+  open() {
+    return new Promise((ok, no) => {
+      const rq = indexedDB.open("loopvj", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("folders", { keyPath: "id" });
+      rq.onsuccess = () => ok(rq.result); rq.onerror = () => no(rq.error);
+    });
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((ok, no) => {
+      const tx = db.transaction("folders", mode), rq = fn(tx.objectStore("folders"));
+      tx.oncomplete = () => { db.close(); ok(rq && rq.result); }; tx.onerror = () => { db.close(); no(tx.error); };
+    });
+  },
+  all() { return this.run("readonly", (s) => s.getAll()).catch(() => []); },
+  put(rec) { return this.run("readwrite", (s) => s.put(rec)).catch(() => {}); },
+  del(id) { return this.run("readwrite", (s) => s.delete(id)).catch(() => {}); },
+};
+async function walk(dir, prefix, depth, out) {
+  try {
+    for await (const [name, h] of dir.entries()) {
+      if (name.startsWith(".") || out.imgs.length + out.vids.length >= 5000) continue;
+      if (h.kind === "directory") { if (depth < 4) await walk(h, prefix + name + "/", depth + 1, out); }
+      else {
+        const k = kind(name), e = { rel: prefix + name, h };
+        if (k === "img") out.imgs.push(e); else if (k === "vid") out.vids.push(e); else if (k === "heic") out.heic++;
+      }
+    }
+  } catch (e) { if (!depth) out.failed = true; }
+}
+async function scanFolder(f, first) {
+  if (f.busy) return; f.busy = true;
+  try {
+    const out = { imgs: [], vids: [], heic: 0 };
+    await walk(f.handle, "", 0, out);
+    if (!folders.includes(f)) return;
+    if (out.failed) { if (first) toast(t("tOpenFail", f.name), 8000); return; }
+    const byRel = (a, b) => natural.compare(a.rel, b.rel);
+    out.imgs.sort(byRel); out.vids.sort(byRel);
+    if (sampleShow && (out.imgs.length || out.vids.length)) sampleShow.close();
+    const sig = out.imgs.map((e) => e.rel).join("\n");
+    f.imgs = out.imgs.map((e) => fsItem(f, e));
+    if (f.imgs.length && !f.panel && !f.hidden) { f.panel = new Slideshow(f.name, f.imgs, f); f.panel.folder = f; f.sig = sig; }
+    else if (f.panel && sig !== f.sig) { f.panel.sync(f.imgs); f.sig = sig; }
+    const items = out.vids.map((e) => fsItem(f, e));
+    for (const it of items) addToLibrary(it);
+    if (!f.restored) {                    // once per launch: put back the videos that were on stage
+      f.restored = true;
+      for (const v of (scene.videos || []).filter((v) => v.folderId === f.id)) {
+        const it = items.find((x) => x.rel === v.rel);
+        if (it) new VideoPanel(it, v);
+      }
+    }
+    if (!f.seen) {
+      f.seen = true;
+      for (const it of items.slice(0, 4)) new VideoPanel(it);
+      if (items.length > 4) { setLib(true); toast(t("tManyVideos", items.length), 8000); }
+      else if (first && out.heic && !out.imgs.length && !items.length) toast(t("tHeicOnly"), 8000);
+      else if (first && !out.imgs.length && !items.length) toast(t("tEmptyFolder"), 8000);
+    }
+    changed();
+  } finally { f.busy = false; }
+}
+function renderFolders() {
+  const all = [...folders, ...pending];
+  $("regEmpty").hidden = all.length > 0;
+  $("regEmpty").dataset.t = fsaBroken ? "foldersEmptyTemp" : "foldersEmpty";
+  $("regEmpty").textContent = t($("regEmpty").dataset.t);
+  $("regList").replaceChildren(...all.map((f) => {
+    const li = el("li", null, el("span", { class: "fname", text: f.name }));
+    if (f.hidden && folders.includes(f)) li.append(el("button", { type: "button", t: "showSlides", tt: "showSlidesTitle", onclick: () => {
+      f.hidden = false; renderFolders();
+      if (f.imgs && f.imgs.length) { f.panel = new Slideshow(f.name, f.imgs, f); f.panel.folder = f; changed(); }
+      else scanFolder(f, true);
+    } }));
+    li.append(el("button", { type: "button", t: "unregister", tt: "unregisterTitle", onclick: () => unregister(f) }));
+    return li;
+  }));
+}
+function unregister(f) {
+  folders = folders.filter((x) => x !== f);
+  pending = pending.filter((x) => x !== f);
+  idb.del(f.id);
+  if (f.panel) { const p = f.panel; p.folder = null; p.close(); }
+  for (const p of [...panels]) if (p instanceof VideoPanel && p.item.folderId === f.id) p.close();
+  for (let i = library.length - 1; i >= 0; i--) if (library[i].folderId === f.id) library.splice(i, 1);
+  $("grantBtn").hidden = !pending.length;
+  renderLibrary(); renderFolders(); changed();
+}
+async function addFolder() {
+  if (!fsaBroken) {
+    let handle;
+    try { handle = await window.showDirectoryPicker({ mode: "read" }); }
+    catch (e) { if (e && e.name === "AbortError") return; fsaBroken = true; renderFolders(); }
+    if (handle) {
+      for (const f of [...folders, ...pending]) if (await f.handle.isSameEntry(handle).catch(() => false)) { toast(t("tDup")); return; }
+      const f = { id: "f" + Date.now().toString(36), name: handle.name, handle };
+      folders.push(f); idb.put({ id: f.id, name: f.name, handle });
+      renderFolders(); changed();
+      return scanFolder(f, true);
+    }
+  }
+  if (!addFolder.told) { addFolder.told = true; toast(t("tTemp"), 8000); }
+  $("pickDir").click();
+}
+async function reconnect() {
+  for (const f of [...pending]) {
+    let ok = false;
+    try { ok = (await f.handle.requestPermission({ mode: "read" })) === "granted"; } catch (e) {}
+    if (!ok) continue;
+    pending = pending.filter((x) => x !== f); folders.push(f);
+    renderFolders();
+    await scanFolder(f, true);
+  }
+  $("grantBtn").hidden = !pending.length;
+}
+async function boot() {
+  if (fsaBroken) { renderFolders(); return; }
+  setT($("hint"), "hintKeep");
+  for (const rec of await idb.all()) {
+    if (!rec || !rec.handle) continue;
+    const f = Object.assign({ id: rec.id, name: rec.name, handle: rec.handle }, scene.folders[rec.id] || {});
+    let state = "prompt";
+    try { state = await f.handle.queryPermission({ mode: "read" }); } catch (e) {}
+    (state === "granted" ? folders : pending).push(f);
+  }
+  renderFolders();
+  if ((folders.length || pending.length) && sampleShow) sampleShow.close();
+  if (pending.length) { $("grantBtn").hidden = false; toast(t("tReconnect"), 8000); }
+  for (const f of folders) await scanFolder(f, true);
+  setInterval(() => { for (const f of folders) scanFolder(f, false); }, 60000);
+}
+
+/* ---------- Stage-wide controls ---------- */
+function tile() {
+  const list = [...panels]; const n = list.length; if (!n) return;
+  const sb = stage.getBoundingClientRect();
+  let best = { cols: 1, score: -1 };
+  for (let c = 1; c <= n; c++) {            // pick the column count whose cells are closest to 16:9
+    const rows = Math.ceil(n / c);
+    const a = (sb.width / c) / (sb.height / rows);
+    const score = Math.min(a / (16 / 9), (16 / 9) / a);
+    if (score > best.score) best = { cols: c, score };
+  }
+  const cols = best.cols, rows = Math.ceil(n / cols);
+  list.forEach((p, i) => {
+    p.max = null; p.userSized = true; p.syncMax();
+    p.r = { x: (i % cols) / cols, y: Math.floor(i / cols) / rows, w: 1 / cols, h: 1 / rows };
+    p.apply();
+  });
+  changed();
+}
+function setQuiet(on) {
+  document.body.classList.toggle("quiet", on);
+  if (on) toast(t("tQuiet"), 6000);
+}
+function fullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => toast(t("tNoFs")));
+}
+$("tileBtn").addEventListener("click", tile);
+$("quietBtn").addEventListener("click", () => setQuiet(true));
+$("showBtn").addEventListener("click", () => setQuiet(false));
+$("fsBtn").addEventListener("click", fullscreen);
+$("libBtn").addEventListener("click", () => setLib($("lib").hidden));
+$("addDirBtn").addEventListener("click", addFolder);
+$("grantBtn").addEventListener("click", reconnect);
+$("langBtn").addEventListener("click", () => {
+  lang = lang === "ja" ? "en" : "ja"; store.set("loopvj.lang", lang);
+  applyLang(); renderFolders(); for (const p of panels) p.refresh();
+});
+stage.addEventListener("dblclick", (e) => { if (e.target === stage) setQuiet(!document.body.classList.contains("quiet")); });
+addEventListener("keydown", (e) => {
+  if (e.target.closest("input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "h") setQuiet(!document.body.classList.contains("quiet"));
+  else if (k === "f") fullscreen();
+  else if (k === "escape") {                 // first leave full view, then bring the controls back
+    const big = [...panels].filter((p) => p.max).sort((a, b) => b.root.style.zIndex - a.root.style.zIndex)[0];
+    if (big) big.toggleMax();
+    else if (document.body.classList.contains("quiet")) setQuiet(false);
+  }
+});
+let idleTimer;
+addEventListener("pointermove", () => {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add("idle"), 2500);
+});
+
+/* ---------- Sample shown on first open: three test cards, replaced by your media ---------- */
+function testCard(i) {
+  const c = document.createElement("canvas"); c.width = 1280; c.height = 720;
+  const g = c.getContext("2d"), W = 1280, H = 720;
+  g.fillStyle = "#0b0c0f"; g.fillRect(0, 0, W, H);
+  if (i === 1) {                                         // colour bars
+    const bars = ["#c9c6bf", "#c7b84a", "#4fb7b9", "#52b356", "#b757b0", "#c4503c", "#3d55b8"];
+    bars.forEach((col, k) => { g.fillStyle = col; g.fillRect((k * W) / 7, 0, W / 7 + 1, H * 0.7); });
+    for (let k = 0; k < 14; k++) { g.fillStyle = "hsl(40 6% " + (4 + k * 6) + "%)"; g.fillRect((k * W) / 14, H * 0.7, W / 14 + 1, H * 0.3); }
+  } else if (i === 2) {                                  // countdown leader
+    g.strokeStyle = "#ece9e2"; g.lineWidth = 3;
+    for (const r of [250, 200]) { g.beginPath(); g.arc(W / 2, H / 2, r, 0, 7); g.stroke(); }
+    g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke();
+    g.fillStyle = "#ff4127"; g.beginPath(); g.moveTo(W / 2, H / 2); g.arc(W / 2, H / 2, 200, -Math.PI / 2, Math.PI * 0.2); g.closePath(); g.fill();
+    g.fillStyle = "#ece9e2"; g.font = "700 220px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("3", W / 2, H / 2 + 10);
+  } else {                                               // grid chart
+    g.strokeStyle = "rgba(236,233,226,.35)"; g.lineWidth = 1;
+    for (let x = 0; x <= W; x += 80) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    for (let y = 0; y <= H; y += 80) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    g.strokeStyle = "#ece9e2"; g.lineWidth = 3; g.beginPath(); g.arc(W / 2, H / 2, 280, 0, 7); g.stroke();
+    g.strokeStyle = "#ff4127"; g.strokeRect(W * 0.1, H * 0.1, W * 0.8, H * 0.8);
+  }
+  g.textAlign = "left"; g.textBaseline = "alphabetic";
+  g.fillStyle = "rgba(8,9,11,.82)"; g.fillRect(0, H - 76, W, 76);
+  g.fillStyle = "#ece9e2"; g.font = "500 26px monospace";
+  g.fillText(TEXT.en.sample.toUpperCase() + " 0" + i + "  ·  " + t("sampleNote"), 36, H - 30);
+  return new Promise((r) => c.toBlob((bl) => r(new File([bl], "test-card-0" + i + ".png", { type: "image/png" })), "image/png"));
+}
+function showSample() {
+  return Promise.all([testCard(1), testCard(2), testCard(3)]).then((files) => {
+    if (panels.size || folders.length || pending.length) return;
+    const sb = stage.getBoundingClientRect(), w = 0.56, h = Math.min(0.8, (w * sb.width) / (16 / 9) / (sb.height || 1));
+    sampleShow = new Slideshow("", files.map((f) => fileItem(f, f.name)), { titleKey: "sample", rect: { x: (1 - w) / 2, y: (1 - h) / 2, w, h }, sec: 3 });
+  });
+}
+
+applyLang();
+boot().catch(() => {}).then(showSample);
+</script>
+</body>
+</html>
