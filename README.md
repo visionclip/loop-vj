@@ -9,7 +9,7 @@ Loop image slideshows and several videos side by side, each at any size, on one 
 ## What it does
 
 - **Image folders become looping slideshows.** Set the seconds per image (from 0.3 s), shuffle, or step by hand.
-- **Videos loop, several at once.** Each has its own speed (×0.25 to ×4), sound and volume.
+- **Videos loop, several at once.** Each has its own speed (×0.25 to ×4), sound and volume, and a seek bar you can show or hide for all videos. Drag the seek bar's `[` `]` handles to loop only part of a video.
 - **Every panel is a channel you place freely.** Drag to move, pull the corner to resize, double-click to fill the stage, press Esc to go back. *Tile* arranges all channels in a grid.
 - **Folders are remembered** (Chrome and Edge). Reopen the app and your folders, layout and speeds come back. New photos in a folder appear within a minute.
 - **Viewing mode.** Press `H` to hide every control, `F` for fullscreen.

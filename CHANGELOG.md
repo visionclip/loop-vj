@@ -2,6 +2,13 @@
 
 All notable changes to Loop VJ are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+
+- Seek bar on every video to move the playback position, with a *Seek bar* button in the top bar to show or hide it for all videos. The choice is remembered.
+- Loop range: drag the `[` and `]` handles on the seek bar to loop only part of a video. *Full* restores the whole video. Ranges are remembered for videos in remembered folders.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

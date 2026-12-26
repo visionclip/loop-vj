@@ -60,6 +60,7 @@ body.quiet #top{display:none}
   <input class="vh" type="file" id="pickFiles" multiple accept="image/*,video/*,.mkv,.mov,.m4v">
   <button id="libBtn" type="button" aria-pressed="false"><span data-t="library"></span> <span id="libCount">0</span></button>
   <span class="sp"></span>
+  <button id="seekBtn" type="button" aria-pressed="false" data-t="seek" data-tt="seekTitle"></button>
   <button id="tileBtn" type="button" data-t="tile"></button>
   <button id="quietBtn" type="button"><span data-t="hide"></span><kbd>H</kbd></button>
   <button id="fsBtn" type="button"><span data-t="full"></span><kbd>F</kbd></button>
@@ -117,6 +118,18 @@ body.idle .panel .back{visibility:hidden}
 .panel:hover .name,.panel:hover .x,.panel:hover .bar,.panel:hover .grip,
 .panel:focus-within .name,.panel:focus-within .x,.panel:focus-within .bar,.panel:focus-within .grip{visibility:visible}
 .panel.broken .bar{display:none}
+.panel .seek{position:absolute;left:0;right:0;bottom:0;height:22px;display:none;align-items:center;gap:8px;padding:0 28px 0 8px;background:rgba(8,9,11,.66);font-size:10px;color:var(--mute);font-variant-numeric:tabular-nums;cursor:default;z-index:3}
+.panel .seek .track{flex:1;min-width:0;position:relative;height:22px;cursor:pointer;touch-action:none}
+.panel .seek .track::before{content:"";position:absolute;left:0;right:0;top:10px;height:2px;background:var(--line)}
+.panel .seek .rng{position:absolute;top:9px;height:4px;background:var(--ink);opacity:.6;pointer-events:none}
+.panel .seek .head{position:absolute;top:4px;width:2px;height:14px;margin-left:-1px;background:var(--tally);pointer-events:none}
+.panel .seek .h{position:absolute;top:4px;width:9px;height:14px;padding:0;background:transparent;border:2px solid var(--ink);border-radius:0;cursor:ew-resize}
+.panel .seek .hin{border-right:0}
+.panel .seek .hout{border-left:0;margin-left:-9px}
+.panel .seek .clr{padding:0 6px;height:16px;line-height:13px;font-size:10px;background:transparent}
+body.seek .panel .seek{display:flex}
+body.seek .panel.vid .bar{bottom:22px}
+.panel.broken .seek,body.quiet .panel .seek{display:none}
 body.quiet .panel{outline-color:transparent}
 body.quiet .panel.sel::after{display:none}
 body.quiet .panel .name,body.quiet .panel .x,body.quiet .panel .bar,body.quiet .panel .grip{visibility:hidden!important}
@@ -163,6 +176,7 @@ body.quiet.idle #showBtn{display:none}
 const TEXT = {
   en: {
     addFolder: "Add folder", addFiles: "Add files", reconnect: "Reconnect folders", library: "Library",
+    seek: "Seek bar", seekTitle: "Show or hide the seek bar on every video. Drag its [ ] handles to loop part of a video", seekLabel: "Playback position", rangeIn: "Loop start: drag to trim", rangeOut: "Loop end: drag to trim", rangeClear: "Full", rangeClearTitle: "Loop the whole video again",
     tile: "Tile", hide: "Hide UI", full: "Fullscreen", show: "Show controls", langTitle: "日本語に切り替える",
     hint: "Drop folders or files anywhere. Drag a channel to move it, pull its corner to resize (hold Shift to keep the shape), double-click to fill the stage.",
     hintKeep: "Folders you add are remembered and reopened next time; new photos appear within a minute. Drag a channel to move it, pull its corner to resize, double-click to fill the stage.",
@@ -191,6 +205,7 @@ const TEXT = {
   },
   ja: {
     addFolder: "フォルダを追加", addFiles: "ファイルを追加", reconnect: "フォルダを再接続", library: "ライブラリ",
+    seek: "シークバー", seekTitle: "すべての動画のシークバーを表示／非表示にする。両端の [ ] をドラッグすると動画の一部だけをループできます", seekLabel: "再生位置", rangeIn: "ループ開始位置（ドラッグで調整）", rangeOut: "ループ終了位置（ドラッグで調整）", rangeClear: "全体", rangeClearTitle: "範囲指定をやめて動画全体をループする",
     tile: "整列", hide: "操作を隠す", full: "全画面", show: "操作を表示", langTitle: "Switch to English",
     hint: "フォルダやファイルはここへドラッグしても追加できます。チャンネルはドラッグで移動、右下の角で大きさ変更（Shiftで縦横比を固定）、ダブルクリックで全面表示。",
     hintKeep: "追加したフォルダは記憶され、次回も自動で開きます。写真が増えると1分以内に取り込みます。チャンネルはドラッグで移動、右下の角で大きさ変更、ダブルクリックで全面表示。",
@@ -296,7 +311,7 @@ function changed() {
       out.folders[f.id] = { hidden: !!f.hidden, seen: !!f.seen, sec: f.sec, shuffle: !!f.shuffle, cover: !!f.cover, rect: f.rect };
     }
     for (const p of panels) if (p instanceof VideoPanel && p.item.fs)
-      out.videos.push({ folderId: p.item.folderId, rel: p.item.rel, rect: p.max || p.r, cover: p.cover, rate: p.v.playbackRate, muted: p.v.muted });
+      out.videos.push({ folderId: p.item.folderId, rel: p.item.rel, rect: p.max || p.r, cover: p.cover, rate: p.v.playbackRate, muted: p.v.muted, in: p.in, out: p.out });
     for (const f of pending) if (scene.folders[f.id]) out.folders[f.id] = scene.folders[f.id];
     for (const f of [...pending, ...folders.filter((x) => !x.restored)])   // not reopened yet: keep what was saved
       out.videos.push(...(scene.videos || []).filter((v) => v.folderId === f.id));
@@ -321,7 +336,7 @@ class Panel {
     this.root.append(name, back, x, this.bar, this.grip);
     this.apply(); this.front();
     this.root.addEventListener("pointerdown", (e) => this.onDown(e));
-    this.root.addEventListener("dblclick", (e) => { if (!e.target.closest(".bar,.x,.grip,button")) this.toggleMax(); });
+    this.root.addEventListener("dblclick", (e) => { if (!e.target.closest(".bar,.x,.grip,.seek,button")) this.toggleMax(); });
     stage.append(this.root);
     panels.add(this);
   }
@@ -339,7 +354,7 @@ class Panel {
     if (e.button !== 0) return;
     this.front();
     const onGrip = e.target === this.grip;
-    if (!onGrip && e.target.closest(".bar,.x,button")) return;
+    if (!onGrip && e.target.closest(".bar,.x,.seek,button")) return;
     e.preventDefault();
     const sb = stage.getBoundingClientRect();
     const start = { x: e.clientX, y: e.clientY, r: { ...this.r } };
@@ -576,6 +591,74 @@ class VideoPanel extends Panel {
     }
     rate.addEventListener("change", () => { v.playbackRate = Number(rate.value); changed(); });
     this.bar.append(play, mute, vol, el("label", { for: id + "rate", t: "speed" }), rate, this.fitButton());
+    // Seek bar along the bottom edge: scrub the position, and drag the [ ] handles to loop only part of the video.
+    this.root.classList.add("vid");
+    this.in = Math.max(0, Number(opts.in) || 0); this.out = opts.out > 0 ? Number(opts.out) : null;   // seconds; out null = to the end
+    const clock = (x) => { x = Math.max(0, Math.floor(x || 0)); const m = Math.floor(x / 60); return (m >= 60 ? Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") : m) + ":" + String(x % 60).padStart(2, "0"); };
+    const dur = () => (isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
+    const outT = () => (this.out == null ? dur() : Math.min(this.out, dur()));
+    const cropped = () => dur() > 0 && (this.in > 0.01 || outT() < dur() - 0.01);
+    const track = el("div", { class: "track", role: "slider", tabindex: "0", "aria-valuemin": "0", "aria-valuemax": "100", ta: "seekLabel" });
+    const rng = el("div", { class: "rng" }), head = el("div", { class: "head" });
+    const hin = el("button", { class: "h hin", type: "button", tt: "rangeIn", ta: "rangeIn" }), hout = el("button", { class: "h hout", type: "button", tt: "rangeOut", ta: "rangeOut" });
+    const now = el("span", { text: "0:00" }), total = el("span", { text: "0:00" });
+    const clear = el("button", { class: "clr", type: "button", style: "visibility:hidden", t: "rangeClear", tt: "rangeClearTitle" });   // always takes its space, so the track never resizes mid-drag
+    track.append(rng, head, hin, hout);
+    this.root.append(el("div", { class: "seek" }, now, track, total, clear));
+    let scrub = false;
+    const draw = () => {
+      const d = dur(); if (!d) return;
+      const a = (this.in / d) * 100, b = (outT() / d) * 100, c = (Math.min(v.currentTime, d) / d) * 100;
+      rng.style.left = a + "%"; rng.style.width = Math.max(0, b - a) + "%";
+      hin.style.left = a + "%"; hout.style.left = b + "%"; head.style.left = c + "%";
+      now.textContent = clock(v.currentTime); total.textContent = clock(d);
+      track.setAttribute("aria-valuenow", Math.round(c)); track.setAttribute("aria-valuetext", clock(v.currentTime));
+      clear.style.visibility = cropped() ? "visible" : "hidden";
+    };
+    const jump = (x) => { v.currentTime = Math.min(Math.max(x, this.in), Math.max(this.in, outT() - 0.03)); };
+    const frame = () => {                    // keeps playback inside the chosen range and moves the playhead
+      if (this.dead) return;
+      if (cropped() && !scrub && (v.currentTime >= outT() - 0.03 || v.currentTime < this.in - 0.05)) v.currentTime = this.in;
+      if (document.body.classList.contains("seek")) draw();
+      requestAnimationFrame(frame);
+    };
+    v.addEventListener("loadedmetadata", () => {
+      const d = dur(); if (this.in >= d - 0.1) this.in = 0;
+      if (this.out != null && (this.out >= d - 0.01 || this.out <= this.in)) this.out = null;
+      if (this.in > 0) v.currentTime = this.in;
+      draw(); requestAnimationFrame(frame);
+    });
+    v.addEventListener("timeupdate", () => { if (cropped() && !scrub && (v.currentTime >= outT() - 0.03 || v.currentTime < this.in - 0.05)) v.currentTime = this.in; });
+    track.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !dur()) return;
+      e.preventDefault();
+      const which = e.target === hin ? "in" : e.target === hout ? "out" : "pos";
+      track.setPointerCapture(e.pointerId); scrub = true;
+      const move = (ev) => {
+        const r = track.getBoundingClientRect(), d = dur(), gap = Math.min(0.2, d / 10);
+        const x = Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))) * d;
+        if (which === "in") { this.in = Math.max(0, Math.min(x, outT() - gap)); v.currentTime = this.in; }
+        else if (which === "out") { const o = Math.max(x, this.in + gap); this.out = o >= d - 0.01 ? null : o; v.currentTime = Math.max(this.in, outT() - 0.05); }
+        else jump(x);
+        draw();
+      };
+      const up = () => {
+        track.removeEventListener("pointermove", move); track.removeEventListener("pointerup", up); track.removeEventListener("pointercancel", up);
+        scrub = false; if (which !== "pos") changed();
+      };
+      track.addEventListener("pointermove", move); track.addEventListener("pointerup", up); track.addEventListener("pointercancel", up);
+      move(e);
+    });
+    track.addEventListener("keydown", (e) => {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!step || !dur()) return;
+      e.preventDefault(); e.stopPropagation();
+      const d = dur(), gap = Math.min(0.2, d / 10);
+      if (e.target === hin) { this.in = Math.max(0, Math.min(this.in + step, outT() - gap)); v.currentTime = this.in; changed(); }
+      else if (e.target === hout) { const o = Math.max(outT() + step, this.in + gap); this.out = o >= d - 0.01 ? null : o; changed(); }
+      else jump(v.currentTime + step * 5);
+      draw();
+    });
+    clear.addEventListener("click", () => { this.in = 0; this.out = null; draw(); changed(); });
     if (opts.cover) this.setCover(true);
     item.blob().then((blob) => {
       if (this.dead) return;
@@ -835,6 +918,13 @@ function fullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   else document.documentElement.requestFullscreen().catch(() => toast(t("tNoFs")));
 }
+function setSeek(on) {
+  document.body.classList.toggle("seek", on);
+  $("seekBtn").setAttribute("aria-pressed", on);
+  store.set("loopvj.seek", on ? "1" : "0");
+}
+setSeek(store.get("loopvj.seek") !== "0");
+$("seekBtn").addEventListener("click", () => setSeek(!document.body.classList.contains("seek")));
 $("tileBtn").addEventListener("click", tile);
 $("quietBtn").addEventListener("click", () => setQuiet(true));
 $("showBtn").addEventListener("click", () => setQuiet(false));
