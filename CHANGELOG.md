@@ -2,6 +2,18 @@
 
 All notable changes to Loop VJ are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-29
+
+### Added
+
+- Seek bar on slideshows: it shows the position in the folder, and clicking or dragging jumps to that image.
+- Loop range on slideshows: drag the `[` and `]` handles to loop only part of a folder. Shuffle stays inside the range. Ranges are remembered for remembered folders.
+
+### Changed
+
+- The *Seek bar* button now shows or hides the bar on slideshows as well as videos.
+- The slideshow counter shows the image's position in the folder, also while shuffling.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

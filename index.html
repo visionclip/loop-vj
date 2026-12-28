@@ -128,7 +128,7 @@ body.idle .panel .back{visibility:hidden}
 .panel .seek .hout{border-left:0;margin-left:-9px}
 .panel .seek .clr{padding:0 6px;height:16px;line-height:13px;font-size:10px;background:transparent}
 body.seek .panel .seek{display:flex}
-body.seek .panel.vid .bar{bottom:22px}
+body.seek .panel.vid .bar,body.seek .panel.ss .bar{bottom:22px}
 .panel.broken .seek,body.quiet .panel .seek{display:none}
 body.quiet .panel{outline-color:transparent}
 body.quiet .panel.sel::after{display:none}
@@ -176,7 +176,7 @@ body.quiet.idle #showBtn{display:none}
 const TEXT = {
   en: {
     addFolder: "Add folder", addFiles: "Add files", reconnect: "Reconnect folders", library: "Library",
-    seek: "Seek bar", seekTitle: "Show or hide the seek bar on every video. Drag its [ ] handles to loop part of a video", seekLabel: "Playback position", rangeIn: "Loop start: drag to trim", rangeOut: "Loop end: drag to trim", rangeClear: "Full", rangeClearTitle: "Loop the whole video again",
+    seek: "Seek bar", seekTitle: "Show or hide the seek bar on every video and slideshow. Drag its [ ] handles to loop only part", seekLabel: "Playback position", rangeIn: "Loop start: drag to trim", rangeOut: "Loop end: drag to trim", rangeClear: "Full", rangeClearTitle: "Loop everything again",
     tile: "Tile", hide: "Hide UI", full: "Fullscreen", show: "Show controls", langTitle: "日本語に切り替える",
     hint: "Drop folders or files anywhere. Drag a channel to move it, pull its corner to resize (hold Shift to keep the shape), double-click to fill the stage.",
     hintKeep: "Folders you add are remembered and reopened next time; new photos appear within a minute. Drag a channel to move it, pull its corner to resize, double-click to fill the stage.",
@@ -205,7 +205,7 @@ const TEXT = {
   },
   ja: {
     addFolder: "フォルダを追加", addFiles: "ファイルを追加", reconnect: "フォルダを再接続", library: "ライブラリ",
-    seek: "シークバー", seekTitle: "すべての動画のシークバーを表示／非表示にする。両端の [ ] をドラッグすると動画の一部だけをループできます", seekLabel: "再生位置", rangeIn: "ループ開始位置（ドラッグで調整）", rangeOut: "ループ終了位置（ドラッグで調整）", rangeClear: "全体", rangeClearTitle: "範囲指定をやめて動画全体をループする",
+    seek: "シークバー", seekTitle: "すべての動画とスライドショーのシークバーを表示／非表示にする。両端の [ ] をドラッグすると一部だけをループできます", seekLabel: "再生位置", rangeIn: "ループ開始位置（ドラッグで調整）", rangeOut: "ループ終了位置（ドラッグで調整）", rangeClear: "全体", rangeClearTitle: "範囲指定をやめて全体をループする",
     tile: "整列", hide: "操作を隠す", full: "全画面", show: "操作を表示", langTitle: "Switch to English",
     hint: "フォルダやファイルはここへドラッグしても追加できます。チャンネルはドラッグで移動、右下の角で大きさ変更（Shiftで縦横比を固定）、ダブルクリックで全面表示。",
     hintKeep: "追加したフォルダは記憶され、次回も自動で開きます。写真が増えると1分以内に取り込みます。チャンネルはドラッグで移動、右下の角で大きさ変更、ダブルクリックで全面表示。",
@@ -307,8 +307,8 @@ function changed() {
     const out = { folders: {}, videos: [] };
     for (const f of folders) {
       const p = f.panel;
-      if (p) Object.assign(f, { sec: p.sec, shuffle: p.shuffle, cover: p.cover, rect: p.max || p.r });
-      out.folders[f.id] = { hidden: !!f.hidden, seen: !!f.seen, sec: f.sec, shuffle: !!f.shuffle, cover: !!f.cover, rect: f.rect };
+      if (p) Object.assign(f, { sec: p.sec, shuffle: p.shuffle, cover: p.cover, rect: p.max || p.r, rin: p.in, rout: p.out });
+      out.folders[f.id] = { hidden: !!f.hidden, seen: !!f.seen, sec: f.sec, shuffle: !!f.shuffle, cover: !!f.cover, rect: f.rect, rin: f.rin, rout: f.rout };
     }
     for (const p of panels) if (p instanceof VideoPanel && p.item.fs)
       out.videos.push({ folderId: p.item.folderId, rel: p.item.rel, rect: p.max || p.r, cover: p.cover, rate: p.v.playbackRate, muted: p.v.muted, in: p.in, out: p.out });
@@ -447,6 +447,69 @@ class Slideshow extends Panel {
       el("label", { for: id + "sec", t: "every" }), this.num, el("span", { t: "sec" }), this.range,
       this.shBtn, this.fitButton(), this.count
     );
+    // Seek bar for the slideshow: the bar is the whole folder in order; drag the [ ] handles to loop only part of it.
+    this.root.classList.add("ss");
+    this.in = Math.max(0, Math.floor(Number(opts.rin) || 0)); this.out = Number.isInteger(opts.rout) && opts.rout >= 0 ? opts.rout : null;   // item indexes; out null = last image
+    {
+      const track = el("div", { class: "track", role: "slider", tabindex: "0", "aria-valuemin": "1", ta: "seekLabel" });
+      const rng = el("div", { class: "rng" }), head = el("div", { class: "head" });
+      const hin = el("button", { class: "h hin", type: "button", tt: "rangeIn", ta: "rangeIn" }), hout = el("button", { class: "h hout", type: "button", tt: "rangeOut", ta: "rangeOut" });
+      const now = el("span", { text: "0" }), total = el("span", { text: "0" });
+      const clear = el("button", { class: "clr", type: "button", style: "visibility:hidden", t: "rangeClear", tt: "rangeClearTitle" });
+      track.append(rng, head, hin, hout);
+      this.root.append(el("div", { class: "seek" }, now, track, total, clear));
+      const last = () => Math.max(0, this.items.length - 1);
+      this.hi = () => (this.out == null ? last() : Math.min(this.out, last()));
+      const goto = (i) => {                  // show the image at folder position i (kept inside the range)
+        i = Math.min(Math.max(i, Math.min(this.in, last())), this.hi());
+        const at = this.order.indexOf(i);
+        if (at >= 0 && this.order[this.idx] !== i) this.show(at);
+      };
+      this.drawSeek = () => {
+        const n = this.items.length, span = Math.max(1, n - 1), cur = n ? this.order[this.idx] || 0 : 0;
+        const a = (Math.min(this.in, last()) / span) * 100, b = (this.hi() / span) * 100;
+        rng.style.left = a + "%"; rng.style.width = Math.max(0, b - a) + "%";
+        hin.style.left = a + "%"; hout.style.left = b + "%"; head.style.left = (cur / span) * 100 + "%";
+        now.textContent = n ? cur + 1 : 0; total.textContent = n;
+        track.setAttribute("aria-valuemax", Math.max(1, n)); track.setAttribute("aria-valuenow", n ? cur + 1 : 1);
+        clear.style.visibility = n > 1 && (this.in > 0 || this.hi() < last()) ? "visible" : "hidden";
+      };
+      const setRange = (a, b) => {           // a, b: folder positions (inclusive)
+        const cur = this.current();
+        this.in = Math.max(0, Math.min(a, b)); this.out = b >= last() ? null : Math.max(a, b);
+        this.reorder(cur && cur.path);
+      };
+      track.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || this.items.length < 2) return;
+        e.preventDefault();
+        const which = e.target === hin ? "in" : e.target === hout ? "out" : "pos";
+        track.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          const r = track.getBoundingClientRect();
+          const i = Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))) * last());
+          if (which === "in") { setRange(Math.min(i, this.hi()), this.hi()); goto(this.in); }
+          else if (which === "out") { setRange(this.in, Math.max(i, this.in)); goto(this.hi()); }
+          else goto(i);
+          this.drawSeek();
+        };
+        const up = () => {
+          track.removeEventListener("pointermove", move); track.removeEventListener("pointerup", up); track.removeEventListener("pointercancel", up);
+          if (which !== "pos") changed();
+        };
+        track.addEventListener("pointermove", move); track.addEventListener("pointerup", up); track.addEventListener("pointercancel", up);
+        move(e);
+      });
+      track.addEventListener("keydown", (e) => {
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!step || this.items.length < 2) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.target === hin) { setRange(Math.min(Math.max(0, this.in + step), this.hi()), this.hi()); goto(this.in); changed(); }
+        else if (e.target === hout) { setRange(this.in, Math.min(last(), Math.max(this.hi() + step, this.in))); goto(this.hi()); changed(); }
+        else goto((this.order[this.idx] || 0) + step);
+        this.drawSeek();
+      });
+      clear.addEventListener("click", () => { setRange(0, last()); this.drawSeek(); changed(); });
+    }
+    this.reorder();
     if (opts.sec) this.setSec(opts.sec);
     if (opts.cover) this.setCover(true);
     if (opts.shuffle) this.setShuffle(true);
@@ -460,12 +523,13 @@ class Slideshow extends Panel {
     this.schedule();
   }
   reorder(keepPath) {
-    this.order = this.items.map((_, i) => i);
+    const lo = Math.min(this.in || 0, Math.max(0, this.items.length - 1)), hi = this.hi ? this.hi() : this.items.length - 1;
+    this.order = []; for (let i = lo; i <= hi; i++) this.order.push(i);      // only the chosen range plays
     if (this.shuffle) for (let i = this.order.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1)); [this.order[i], this.order[j]] = [this.order[j], this.order[i]];
     }
     const at = this.order.findIndex((i) => this.items[i].path === keepPath);
-    this.idx = at >= 0 ? at : Math.min(this.idx, Math.max(0, this.items.length - 1));
+    this.idx = at >= 0 ? at : Math.min(this.idx || 0, Math.max(0, this.order.length - 1));
   }
   current() { return this.items[this.order[this.idx]]; }
   setShuffle(on) {
@@ -489,17 +553,18 @@ class Slideshow extends Panel {
   }
   refresh() {
     const n = this.items.length, it = this.current();
-    this.count.textContent = String(n ? this.idx + 1 : 0).padStart(String(n).length, "0") + " / " + n;
+    this.count.textContent = String(n ? (this.order[this.idx] || 0) + 1 : 0).padStart(String(n).length, "0") + " / " + n;
+    if (this.drawSeek) this.drawSeek();
     this.nm.textContent = (this.titleKey ? t(this.titleKey) : this.title) + (it ? "  ·  " + it.name : "");
     if (this.errEl) this.errEl.textContent = t("errImages");
   }
   schedule() {
     clearTimeout(this.timer);
-    if (this.playing && this.items.length > 1 && !this.dead)
+    if (this.playing && this.order.length > 1 && !this.dead)
       this.timer = setTimeout(() => this.show(this.idx + 1), this.sec * 1000);
   }
   failed() {
-    const n = this.items.length;
+    const n = this.order.length;
     if (++this.fail < n) return this.show(this.idx + 1);
     this.fail = 0;
     if (!this.errEl) this.root.append((this.errEl = el("div", { class: "err", text: t("errImages") })));
@@ -507,7 +572,7 @@ class Slideshow extends Panel {
     this.timer = setTimeout(() => this.show(this.idx), 60000);
   }
   async show(i) {
-    const n = this.items.length; if (!n || this.dead) return;
+    const n = this.order.length; if (!n || this.dead) return;
     clearTimeout(this.timer);
     this.idx = ((i % n) + n) % n;
     const token = ++this.token;
@@ -543,7 +608,7 @@ class Slideshow extends Panel {
     for (const u of this.urls) if (u) URL.revokeObjectURL(u);
     if (sampleShow === this) sampleShow = null;
     if (this.folder) {
-      Object.assign(this.folder, { sec: this.sec, shuffle: this.shuffle, cover: this.cover, rect: this.max || this.r });
+      Object.assign(this.folder, { sec: this.sec, shuffle: this.shuffle, cover: this.cover, rect: this.max || this.r, rin: this.in, rout: this.out });
       this.folder.panel = null;
       if (byUser) { this.folder.hidden = true; renderFolders(); }
     }
